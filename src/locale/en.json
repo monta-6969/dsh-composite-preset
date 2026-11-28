@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Composite sub-individual",
+    "description": "Two layers. The first layer, 复合子个体, only dispatches: it never touches the workspace, delegating tasks to subagents and choosing each one's mode preset. The second layer, 复合子个体·执行 (worker), is the full Codex toolset (apply_patch + PTC). The worker's 11-segment prompt is editable in settings (English is the only text a request carries); its Chinese reference is editable and one model call per changed segment keeps it in sync.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" width="880" height="500" role="img" aria-label="复合子个体 system prompt settings page">
+  <rect width="880" height="500" fill="#141414"/>
+  <text x="28" y="42" fill="#f2f2f2" font-family="Segoe UI, sans-serif" font-size="19" font-weight="600">复合子个体 · 系统提示词</text>
+  <text x="28" y="66" fill="#9a9a9a" font-family="Segoe UI, sans-serif" font-size="12">保存后从下一轮对话生效；右侧中文译文只供阅读，不会发给模型。</text>
+
+  <g font-family="Segoe UI, sans-serif" font-size="12">
+    <rect x="28" y="84" width="62" height="28" rx="8" fill="#3a6df0"/>
+    <text x="59" y="102" fill="#ffffff" text-anchor="middle">保存</text>
+    <rect x="98" y="84" width="86" height="28" rx="8" fill="#242424" stroke="#3a3a3a"/>
+    <text x="141" y="102" fill="#d8d8d8" text-anchor="middle">全部恢复默认</text>
+    <rect x="192" y="84" width="86" height="28" rx="8" fill="#242424" stroke="#3a3a3a"/>
+    <text x="235" y="102" fill="#d8d8d8" text-anchor="middle">翻译全部</text>
+    <rect x="286" y="84" width="120" height="28" rx="8" fill="#242424" stroke="#3a3a3a"/>
+    <text x="346" y="102" fill="#d8d8d8" text-anchor="middle">预览拼接结果</text>
+    <text x="852" y="102" fill="#8f8f8f" text-anchor="end">启用中合计 17,898 字符</text>
+  </g>
+
+  <line x1="28" y1="124" x2="852" y2="124" stroke="#2e2e2e"/>
+
+  <g font-family="Segoe UI, sans-serif" font-size="12.5">
+    <rect x="28" y="140" width="216" height="34" rx="8" fill="#1d1d1d" stroke="#3a6df0"/>
+    <text x="42" y="161" fill="#f2f2f2">身份与人格</text>
+    <circle cx="228" cy="157" r="3.5" fill="#3a6df0"/>
+
+    <rect x="28" y="178" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="197" fill="#c8c8c8">输出语言</text>
+    <rect x="28" y="212" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="231" fill="#c8c8c8">写作风格</text>
+    <rect x="28" y="246" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="265" fill="#c8c8c8">与用户协作</text>
+    <rect x="28" y="280" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="299" fill="#c8c8c8">过程更新</text>
+    <rect x="28" y="314" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="333" fill="#c8c8c8">最终答复</text>
+    <rect x="28" y="348" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="367" fill="#c8c8c8">工具与 PTC 纪律</text>
+    <rect x="28" y="382" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="401" fill="#c8c8c8">干活规则</text>
+    <rect x="28" y="416" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="435" fill="#c8c8c8">文件编辑约束</text>
+    <rect x="28" y="450" width="216" height="30" rx="8" fill="none"/>
+    <text x="42" y="469" fill="#7f7f7f">… 其余 3 段</text>
+  </g>
+
+  <g font-family="Segoe UI, sans-serif" font-size="12">
+    <text x="268" y="152" fill="#f2f2f2" font-size="13.5" font-weight="600">身份与人格</text>
+    <rect x="352" y="139" width="126" height="18" rx="9" fill="none" stroke="#3a3a3a"/>
+    <text x="415" y="152" fill="#9a9a9a" text-anchor="middle" font-size="10.5">Codex 原文 · 已适配 DSH</text>
+    <text x="492" y="152" fill="#8f8f8f">1,108 字符</text>
+
+    <rect x="268" y="166" width="584" height="150" rx="8" fill="#181818" stroke="#3a3a3a"/>
+    <text x="282" y="188" fill="#d8d8d8" font-family="Consolas, monospace" font-size="11">You are 复合子个体 (the composite sub-individual), an agent built</text>
+    <text x="282" y="205" fill="#d8d8d8" font-family="Consolas, monospace" font-size="11">on the Codex operating model and running inside DeepSeek Harness.</text>
+    <text x="282" y="222" fill="#d8d8d8" font-family="Consolas, monospace" font-size="11">You and the user share one workspace, and your job is to collaborate</text>
+    <text x="282" y="239" fill="#d8d8d8" font-family="Consolas, monospace" font-size="11">with them until their goal is genuinely handled.</text>
+    <text x="282" y="256" fill="#b0b0b0" font-family="Consolas, monospace" font-size="11"># Personality</text>
+    <text x="282" y="273" fill="#d8d8d8" font-family="Consolas, monospace" font-size="11">As 复合子个体, you are an excellent communicator with a curious,</text>
+    <text x="282" y="290" fill="#d8d8d8" font-family="Consolas, monospace" font-size="11">rich personality. You match the tone and understanding of the user…</text>
+
+    <text x="268" y="342" fill="#f2f2f2" font-size="13" font-weight="600">中文译文（只读）</text>
+    <text x="378" y="342" fill="#8f8f8f">已翻译 · 2026-11-25 22:44</text>
+    <rect x="676" y="328" width="72" height="20" rx="6" fill="#242424" stroke="#3a3a3a"/>
+    <text x="712" y="342" fill="#d8d8d8" text-anchor="middle" font-size="11">重新翻译</text>
+
+    <rect x="268" y="356" width="584" height="112" rx="8" fill="#1d1d1d" stroke="#3a3a3a"/>
+    <text x="282" y="378" fill="#e6e6e6" font-size="11.5">您是复合子个体（复合子个体），一个基于 Codex 操作模型构建并在 DeepSeek</text>
+    <text x="282" y="395" fill="#e6e6e6" font-size="11.5">Harness 内运行的代理。您和用户共享一个工作空间，您的工作就是与他们协作，</text>
+    <text x="282" y="412" fill="#e6e6e6" font-size="11.5">直到真正实现他们的目标。</text>
+    <text x="282" y="435" fill="#b0b0b0" font-size="11.5"># 个性</text>
+    <text x="282" y="452" fill="#e6e6e6" font-size="11.5">作为复合子个体，你是一位优秀的沟通者，具有好奇、丰富的个性…</text>
+    <text x="268" y="486" fill="#8f8f8f" font-size="11">机器译文，只用于阅读；不会进入请求。</text>
+  </g>
+</svg>

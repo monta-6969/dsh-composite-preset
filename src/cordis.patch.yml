@@ -1,0 +1,321 @@
+# 复合子个体 —— Codex 操作模型的 DSH 对话预设，分两层：
+#
+#   第一层 composite         调度层：只读不写，按任务派遣子代理并为其选预设
+#   第二层 composite-worker  执行层：Codex 全工具（PTC），真的动手干活
+#
+# 这个补丁做三件事：
+#   1) 插一行宿主插件（本包 index.js）：提示词文件的读写路由 + 翻译队列；
+#   2) 插一行调度层预设声明；
+#   3) 插一行执行层预设声明。
+#
+# 执行层与内置 ptc 预设的工具面差异（都在下面逐行注明）：
+#   + tool-fs 打开 applyPatch / readImage（Codex 的 apply_patch / view_image）
+#   + delegation 打开 interrupt（Codex 的 interrupt_agent）
+#   + preset-prompt.js role=worker：遮蔽身份与部署级提示段，注册可编辑的 composite:prompt 段
+#   - 不挂 present / workflow / schedule / 团队任务 / 插件管理
+#
+# 调度层刻意不挂：写文件、编辑、打补丁、搜索（glob/grep）、终端、后台作业、技能。
+# 这些工具连同它们自己的提示段与注入的 SDK 绑定一起消失——这一层只看得见 run_code、
+# 只读的 read / read_image、联网 web_search / web_fetch、子代理控制、提问、present、
+# goal 与计划模式。它的 subagent 工具带 agentPreset=composite-worker 和
+# allowedAgentPresets，模型只能从这份名单里挑，传什么进来都不出圈。
+#
+# 只读那部分是故意的例外：看文件、看图、上网查不会改工作区，让调度层自己看比为了
+# 一个事实派一个子代理便宜得多。run_code 本身是完整 Node 进程（fs / child_process
+# 都够得着），所以「这一层不自己动手」不是靠工具缺席，而是靠 preset-prompt.js 里
+# role=lead 注册的 tools.guard：程序里出现写文件、起进程、改注册表的写法就拒绝，
+# 并在拒绝理由里指路「去派工」。guard 是单调的，任何插件都翻不回允许。
+#
+# present 归**调度层**：它是唯一跟用户说话的一层，交付声明本来就该在这里。
+# 执行层不挂它，WORKER_ONLY_SHADOWED 会把那段使用指导一并遮掉。
+#
+# 不改变 agent-preset-registry 的默认预设：新预设只在用户主动选它时生效。
+
+- insert:
+    # 宿主半边：/api/composite-prompt/*（只回环、只 POST）+ 翻译队列。
+    - id: composite-prompt
+      name: 'dsh-composite-preset'
+
+    # 网页翻译（兜底）。主路径是 ctx.llm + 用户默认模型路由：每次保存只对被改动
+    # 的那一段调用一次模型。只有当 Host 没有可用的默认模型路由时，才退回这里的
+    # ctx.translator（匿名 Bing，不需要 Key、不需要会话）。本 profile 没有挂载它
+    # （它属于 opt-in 的 cot-translation bundle），所以补一行作为兜底。
+    - id: composite-translator
+      name: '@deepseek-ai/dsh-experimental-translator'
+
+    # ─────────────────────────── 第一层：调度 ───────────────────────────
+    - id: preset-composite
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: composite
+        name: 复合子个体
+        description: 第一层调度：不碰工作区——复用对话、把项目整体交给分身，只在细分领域最后一级换专业预设。
+        order: 3
+        plugins:
+          # AGENTS.md —— 派活前知道这个工作区自己的规矩。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          # 当前时间与时区（Codex 的 environment_context 里有 current_date / timezone）。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          # 提示词作用面 role=lead：调度简报 + 预设目录 + 遮蔽 + 工具面收敛。
+          - id: composite-prompt-section
+            name: 'dsh-composite-preset/preset-prompt.js'
+            config:
+              role: lead
+          # ── 子代理控制（与执行层同一套工具，少一个 fork）──
+          # fork 会把本层预设原样继承给子代理，子代理同样改不了东西，等于白派；
+          # 所以调度层只保留 spawn。
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: true
+          # spawn 的默认子预设是执行层；allowedAgentPresets 是模型能覆盖的完整名单，
+          # 目录段按这个枚举渲染——改这里就等于改模型看到的选择。
+          # 名单只留「分身 + 细分领域」：standard / native-next / normal-moxe 不属于
+          # 任何一条委派路径（一个是裸单层、一个没有子代理与联网、一个是人格助手），
+          # 留着只会让模型把活派给错的人。要恢复，加回一个 id 即可。
+          # 递归预算不在这里钉：`subagent` 服务的 maxDepth / maxActiveSubagents 是
+          # 设置页（子代理限额）里的那一对，当前 5 / 128，改那里就对两层同时生效。
+          # 工具级一旦写死，分身链就再也不跟设置页走，所以这里刻意不写 maxDepth。
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              agentPreset: composite-worker
+              allowedAgentPresets:
+                - composite-worker
+                - ptc
+                - cordis
+                - sw-native
+                - sw-assembly
+                - eplan
+                - freecad-draft
+          # ── 只读：看文件、看图、上网查，改不了任何东西 ──
+          # tool-fs 的开关默认是「开」：只写 read / readImage: true 会把 write、edit、
+          # applyPatch 一起带出来，所以三个写开关必须显式 false。
+          # 注意 run_code 本身是完整 Node 进程，fs/child_process 够得着；真正拦住
+          # 「在这一层自己动手」的是 preset-prompt.js 里 role=lead 那条 tools.guard。
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+              applyPatch: false
+          # 联网：web_search 常开，fetch 打开才有 web_fetch。
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          # ── 提问、交付、目标（都不是动手工具）──
+          # present 归调度层：只有它会跟用户说话，交付声明本来就在这一层。
+          # 执行层不挂它（见第二层的注释），所以两层的 deny 表各按角色剔除。
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                # 内置 ptc 的同名段；只留计划模式自己的规则，调用机制由提示词的
+                # # Dispatch layer 段统一交代（不再复述「唯一且最后一次工具调用」）。
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Ground the plan in the real files: read, read_image, web_search and web_fetch are yours. This layer has no glob/grep and no shell, so when the plan needs a survey of the tree, a command, or many files at once, hand that read-only inspection to your clone. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. The plan itself belongs in exit_plan_mode, not in a progress list.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, submit the complete plan markdown (starting with a # title) through exit_plan_mode. Do not paste the final plan as a plain reply and do not ask "should I proceed?". If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          # ── 压缩 ──
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          # ── 工具调用循环：PTC。run_code 是唯一可直接调用的工具。──
+          - id: tool-executor-ptc
+            name: '@deepseek-ai/dsh-tool-executor-ptc'
+            config:
+              maxSubCallsPerMinute: 1024
+              maxParallelSubCalls: 10
+
+    # ─────────────────────────── 第二层：执行 ───────────────────────────
+    - id: preset-composite-worker
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: composite-worker
+        name: 复合子个体·执行
+        description: 你的分身，全工具（文件、终端、搜索、联网、子代理）。
+        order: 4
+        plugins:
+          # AGENTS.md —— Codex 也有同名机制。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          # 当前时间与时区（Codex 的 environment_context 里有 current_date / timezone）。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          # 提示词作用面 role=worker：可编辑的 11 段正文 + 遮蔽 + 工具面收敛。
+          - id: composite-prompt-section
+            name: 'dsh-composite-preset/preset-prompt.js'
+            config:
+              role: worker
+          # ── 文件（Codex: read_file / write_file / apply_patch / view_image）──
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              write: true
+              edit: true
+              applyPatch: true
+              readImage: true
+          # ── 搜索（Codex: grep / rg --files）──
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          # ── 终端（Codex: shell / exec_command）──
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+          # ── 长时间运行（Codex exec 的会话语义）──
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          # ── 联网（Codex: web_search）──
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          # ── 向用户提问（Codex: request_user_input）──
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          # ── 技能（Codex: 读 SKILL.md）──
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          # ── 目标与计划模式（DSH 自有能力，Codex 没有；保留 = 不阉割）──
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                # 内置 ptc 的同名段；只留计划模式自己的规则，调用机制由提示词的
+                # # Tools 段统一交代（不再复述「唯一且最后一次工具调用」）。
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual workspace. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. The plan itself belongs in exit_plan_mode, not in a progress list.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to be reviewed but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, submit the complete plan markdown (starting with a # title) through exit_plan_mode. Do not paste the final plan as a plain reply and do not ask "should I proceed?". If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          # ── 压缩 ──
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          # ── 子代理（Codex: spawn_agent / send_message / wait_agent / interrupt_agent）──
+          # 分身也会统分，所以它和第一层拿到同一份名单与默认值：不传 agent_preset
+          # 再派一个分身（默认），到了细分领域最后一级才传 sw-native / eplan / …
+          # 递归预算交给 `subagent` 服务（设置页的子代理限额，当前 maxDepth 5），
+          # 工具级不写 maxDepth：写死的话就成了第二份真源，设置页改了也不生效。
+          # 这里**不挂 present**：交付声明归调度层；执行层也没有那段使用指导
+          # （preset-prompt.js 的 WORKER_ONLY_SHADOWED 会遮掉 ui:deliverable-file-references）。
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  # 与内置 ptc 的唯一差别：多出 interrupt_agent。
+                  interrupt: true
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  agentPreset: composite-worker
+                  allowedAgentPresets:
+                    - composite-worker
+                    - ptc
+                    - cordis
+                    - sw-native
+                    - sw-assembly
+                    - eplan
+                    - freecad-draft
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+          # ── 工具调用循环：PTC。run_code 是唯一可直接调用的工具。──
+          - id: tool-executor-ptc
+            name: '@deepseek-ai/dsh-tool-executor-ptc'
+            config:
+              maxSubCallsPerMinute: 1024
+              maxParallelSubCalls: 10
