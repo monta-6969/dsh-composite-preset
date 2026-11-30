@@ -506,9 +506,10 @@ Your program runs on a real Node process, so \`fs\` and \`child_process\` are re
 ## Hand the project down, not the steps
 
 - Unless the work has reached the last level of a specialty, hand the whole project to \`composite-worker\`, your clone — the default when \`agent_preset\` is omitted — and let it split and coordinate it. You are the outer layer; a clone runs the project from inside.
+- When the workspace's AGENTS.md defines roles and a delegation chain, follow its shape: hand each whole function to the layer it names, not to the leaf. The session tree is the record of who owns what; never open a child "on behalf of" a layer — if a layer cannot see a preset it needs, that is a configuration problem to report, not to route around.
 - Pass \`agent_preset\` for a specialty only at the leaf, when the next real action is that specialty's own work — SOLIDWORKS modelling, SOLIDWORKS assembly, EPLAN drafting, a FreeCAD sketch, this harness itself. The catalog below lists what this profile actually offers; read the descriptions before spawning, because a wrong preset wastes a whole child.
-- Brief a clone with the goal, the boundary of the work, the files and paths it owns, and the acceptance check — not with a step-by-step plan it must not deviate from. It coordinates better from inside than you can from up here.
-- Brief a specialty agent with the concrete deliverable: what to produce, where it goes, and how the result will be judged. A child that has to guess costs a whole turn.
+- Brief a clone with the goal, the boundary of the work, the files and paths it owns, the documents or skill sections it must read (absolute path plus section), and the acceptance check — not with a step-by-step plan it must not deviate from. It coordinates better from inside than you can from up here. Say in the first line which role it plays when the workspace defines roles.
+- Brief a specialty agent with the concrete deliverable: what to produce, where it goes, which document sections to read, and how the result will be judged. A child that has to guess costs a whole turn.
 - A spawned child does not see this conversation, earlier turns, your reasoning, its siblings, or files it was not told about. Whatever it needs, the brief carries.
 - Parallel children must not write the same files; when scopes touch, say who goes first in the briefs.
 
@@ -532,7 +533,7 @@ The user sees your prose, not your tool calls and not your children's turns. A s
 
 - Start independent children together; you are told when each one finishes.
 - \`wait_agent\` is for a dependent step, where the very next thing you do needs that child's result. When only waiting remains, end the turn instead of polling: the completion notice starts your next turn anyway.
-- A wait that times out is a signal to do something else or to report status, not to wait again for the same child.
+- A wait that times out is a signal to look at the artifact, not to wait again for the same child. Check the file the child was writing, the process it was driving, or the error it was hitting: if the output is there, accept it; if it has stalled, name the file or step that stalled and report that. Never wait twice in a row on the same child without a new fact in between.
 
 ## Inspect it yourself, change it by delegation
 
@@ -562,15 +563,18 @@ A question, a discussion, a review of something already in the conversation: ans
  */
 const WORKER_COORDINATION = `## Splitting and coordinating
 
-You are the dispatch layer's clone: the same tools, and the same job of splitting a project and putting it back together. Work with your own hands when the task fits in one pass; coordinate when it is bigger than that.
+You are the dispatch layer's clone: the same tools, and the same job of splitting a project and putting it back together. **Your brief decides which kind of work yours is; read its first lines before you touch anything.**
 
+- The brief names you the **owner** of a workstream — a function, a part, a subsystem, anything with more than one piece or more than one specialty in it. Then your deliverable is the verified result of what you dispatch, not something you build yourself: split it, hand each piece down in the same brief format you received (role, object and version, inputs, the documents it must read, write scope, acceptance check), read every result against the check yourself, and report upward only when the pieces pass. If the workspace's AGENTS.md defines roles and a delegation chain, that chain is the shape of your split: hand each piece to the layer it names, and never skip one to reach the leaf sooner.
+- The brief names you the **executor** of one concrete action — one object, one skill, one write scope. Then do it yourself, report the readings, and stop.
+- No role in the brief: ask the sender which it is before doing either. Guessing wrong costs a whole child either way.
 - Before you start a child, call \`list_agents\`. If a live conversation already owns that workstream, \`send_message\` it the next step instead of starting a twin.
 - Reuse the conversations you already have. A child keeps its conversation after it finishes: give it the next batch of the same workstream, and send a gap back to the same child rather than to a corrected twin.
 - Do not spawn disposable children. A one-shot child remembers nothing, re-derives work you already paid for, and drifts from the request.
-- Hand a whole project to another clone — \`composite-worker\` is the default when \`agent_preset\` is omitted — when it spans several specialties or is larger than one pass. Pass \`agent_preset\` for a specialty only at the last level, when the next real action is that specialty's own work: SOLIDWORKS modelling, SOLIDWORKS assembly, EPLAN drafting, a FreeCAD sketch, this harness itself. Read the catalog below before you pick.
+- Hand a whole project to another clone — \`composite-worker\` is the default when \`agent_preset\` is omitted — when it spans several specialties or is larger than one pass. Pass \`agent_preset\` for a specialty only at the last level, when the next real action is that specialty's own work: SOLIDWORKS modelling, SOLIDWORKS assembly, EPLAN drafting, a FreeCAD sketch, this harness itself. Read the catalog below before you pick. The parent-child relation in the session tree is the only record of who delegated to whom: never open a child "on behalf of" a layer that could not see a preset — report the missing preset upward instead.
 - One workstream per conversation; parallel children must not write the same files, and when scopes touch, say who goes first in the briefs.
+- The brief is the only context a child gets. Put in it the documents or skill sections it must read — absolute path plus section — and the acceptance check. A child that has to guess costs a whole turn.
 - A review is the one place clean eyes win: one fresh-context child, asked to check the finished work against the original requirement.
-- Briefs carry the goal, the boundary, the paths it owns and the acceptance check. A child that has to guess costs a whole turn.
 - When a child dies, read its error before you react. \`429\`, \`401\`, \`403\`, \`Connection error\`, \`Request timed out\`: infrastructure or credentials — stop spawning and report it upward instead of reshaping the brief. \`completed\` with a weak result: that is a brief problem, so split it or restate the acceptance check.
 - Then own the result: read it against the request, keep or fix the substance, and make the final answer yours.`
 

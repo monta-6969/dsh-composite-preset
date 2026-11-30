@@ -276,7 +276,7 @@ PTC 生效后**只有 `run_code` 是顶级工具**，其余全部变成 `run_cod
 
 > 曾经的第 2 步是「读 `ctx.get('shellEnv').list()` 里的 `DSH_PROFILE_DIR`」，这步是**死代码**：`list()` 只枚举插件贡献的变量描述（`{contributor, description, key}`），既没有值，也明确不含内建的 profile 变量（`dsh-shell-env` 里留着 TODO）。已删掉，改用上面的 `profileContext`。
 
-本机实际落点：`C:\Users\mota\.dsh\profiles\desktop\composite-prompt\prompt.json`（`/info` 里显示为 `profile:context`）。
+本机实际落点：`~/.dsh/profiles/<profile>/composite-prompt/prompt.json`（`/info` 里显示为 `profile:context`）。
 
 写入保证：
 - 只存**用户覆盖**，基线永远来自 `assets/prompt.default.json`；读取时 merge，所以升级包自带的新正文会自动生效。
@@ -363,8 +363,8 @@ dsh-复合子个体/
 ## 9. 开发与测试
 
 ```powershell
-cd 'C:\Users\mota\Desktop\工程自动化\插件\dsh-复合子个体'
-npm test                        # node --test "src/test/*.test.mjs" → 75/75
+cd <这个仓库的克隆目录>
+npm test                        # node --test "src/test/*.test.mjs" → 81/81
 node src/dev/apply-slim.mjs     # 重新生成 src/assets/prompt.default.json（11 段）
 node src/dev/compare-prompt.mjs # 校验 asset 与草案逐段一致
 ```

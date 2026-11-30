@@ -16,7 +16,8 @@ import MANUAL from './manual-segments.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE = path.join(HERE, '..')
-const SOURCE = 'C:/Users/mota/Desktop/工程自动化/dcodex/app/assets/models-deepseek.json'
+const SOURCE = process.env.CODEX_MODELS_JSON
+  ?? path.join(PACKAGE, '..', 'dcodex', 'app', 'assets', 'models-deepseek.json')
 const OUT = path.join(PACKAGE, 'assets', 'prompt.default.json')
 const BASE_LENGTH = 17730
 
