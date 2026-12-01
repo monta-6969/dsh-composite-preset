@@ -78,11 +78,11 @@ function boot({ withLlm = false } = {}) {
   return { profileDir, routes, translator, llm }
 }
 
-function makeRequest({ method = 'POST', body = {}, origin = ORIGIN, host = HOST, remote = '127.0.0.1', raw } = {}) {
+function makeRequest({ method = 'POST', body = {}, origin = ORIGIN, host = HOST, remote = '127.0.0.1', raw, headers = {} } = {}) {
   const payload = raw !== undefined ? raw : JSON.stringify(body)
   return {
     method,
-    headers: { host, origin, 'content-type': 'application/json' },
+    headers: { host, origin, 'content-type': 'application/json', ...headers },
     socket: { remoteAddress: remote },
     async *[Symbol.asyncIterator]() {
       yield Buffer.from(payload, 'utf8')
@@ -133,6 +133,54 @@ test('read: returns the full segment projection and the translator availability'
   assert.ok(body.total > 8000)
   assert.equal(body.segments[0].id, 'identity')
   assert.equal(body.segments[0].zhState, 'idle')
+})
+
+test('trust: the host gets asked first, and its 401/403 wins over our own fence', async () => {
+  // 一个「本机回环 + 正确 Origin」的请求，我们自己的 isTrusted 是会放行的。
+  // 宿主仍然可以拒绝它（令牌不对、来源策略更严）——那时必须照宿主的答复回，
+  // 不能因为自己那道栅栏过了就继续往下做。
+  const rejections = []
+
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'composite-routes-'))
+  process.env.DSH_PROFILE_DIR = profileDir
+  const routes = new Map()
+  const ctx = {
+    webServer: {
+      register(route) {
+        routes.set(route.path, route.handler)
+        return () => routes.delete(route.path)
+      },
+    },
+    get(name) {
+      if (name === 'connection') {
+        return {
+          requestRejection(request) {
+            rejections.push(request)
+            // 只有带 x-host-refused 头的才拒，其余放行（undefined）。
+            return request.headers['x-host-refused'] ? 401 : undefined
+          },
+        }
+      }
+      if (name === 'translator') return fakeTranslator()
+      return undefined
+    },
+    effect(fn) {
+      const dispose = fn()
+      return () => dispose?.()
+    },
+    logger: { info() {}, warn() {}, error() {} },
+  }
+  apply(ctx)
+
+  // ① 宿主放行 → 正常 200，且宿主确实被问过。
+  const ok = await invoke(routes, 'read')
+  assert.equal(ok.status, 200)
+  assert.equal(rejections.length, 1, '宿主没被问到——requestRejection 没接上')
+
+  // ② 宿主拒绝 → 401 原样回出去，而且不再走后面的方法/JSON 检查。
+  const refused = await invoke(routes, 'read', { headers: { 'x-host-refused': '1' } })
+  assert.equal(refused.status, 401, '宿主的拒绝没有被当成终审')
+  assert.equal(refused.body.ok, false)
 })
 
 test('trust: foreign origin, non-loopback peer, wrong method and broken JSON are refused', async () => {

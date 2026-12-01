@@ -23,8 +23,8 @@ import { MAX_SEGMENT_CHARS, MAX_TOTAL_CHARS, StoreError, createStore, sha256 } f
 
 export const name = 'composite-prompt'
 
-/** 依赖浏览器 HTTP 载体。 */
-export const inject = ['webServer']
+/** 依赖浏览器 HTTP 载体，以及 Host 的准入服务（见 hostRejection）。 */
+export const inject = ['webServer', 'connection']
 
 /** 路由前缀。 */
 const PREFIX = '/api/composite-prompt'
@@ -75,6 +75,29 @@ function hostnameOf(authority) {
   }
   const colon = value.indexOf(':')
   return (colon === -1 ? value : value.slice(0, colon)).toLowerCase()
+}
+
+/**
+ * 宿主准入：把 `ctx.connection.requestRejection(req)` 当作第一道栅栏。
+ *
+ * 为什么光有下面的 `isTrusted` 不够：那道栅栏只认「回环地址 + Host 头 + Origin
+ * 同源」，挡得住跨站页面，但挡不住**同样跑在本机**的别的东西——比如另一个
+ * 进程直接连 127.0.0.1 发 POST（没有 Origin，`isTrusted` 直接放过）。
+ * DSH 自己的 `connection.requestRejection` 就是为这件事准备的：它知道当前
+ * Host 允许谁进来（令牌、来源策略都在它那儿），返回 401/403 表示不许，
+ * `undefined` 表示放行。先问它，再走我们自己的栅栏。
+ *
+ * `connection` 不在（老宿主）时返回 `undefined`，退回原来只认 `isTrusted`
+ * 的行为——插件照常加载，不会因为宿主版本旧就整个起不来。
+ *
+ * @param {any} ctx 插件的 ctx
+ * @param {import('node:http').IncomingMessage} request
+ * @returns {401 | 403 | undefined} `undefined` 表示这一层不拦
+ */
+function hostRejection(ctx, request) {
+  const connection = typeof ctx.get === 'function' ? ctx.get('connection') : undefined
+  if (!connection || typeof connection.requestRejection !== 'function') return undefined
+  return connection.requestRejection(request)
 }
 
 /**
@@ -458,6 +481,12 @@ export function apply(ctx) {
         kind: 'exact',
         path: `${PREFIX}/${route}`,
         handler: async (request, response) => {
+          // 先问宿主：它给的 401/403 就是终审，直接照它回。
+          const rejection = hostRejection(ctx, request)
+          if (rejection !== undefined) {
+            writeJson(response, rejection, { ok: false, message: 'forbidden' })
+            return
+          }
           if (!isTrusted(request)) {
             writeJson(response, 403, { ok: false, message: 'forbidden' })
             return
