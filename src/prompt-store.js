@@ -130,6 +130,8 @@ export function createStore(options = {}) {
   let cache = null
   /** @type {string | null} */
   let quarantined = null
+  /** Highest `zhSeq` this process has handed out; see `nextTicket()`. */
+  let ticketSeq = 0
 
   const emptyUser = () => ({ revision: 0, updatedAt: '', settings: {}, segments: {} })
 
@@ -175,6 +177,7 @@ export function createStore(options = {}) {
         zhAt: text(entry.zhAt),
         zhSource: text(entry.zhSource),
         zhHash: text(entry.zhHash),
+        zhSeq: Number.isSafeInteger(entry.zhSeq) ? entry.zhSeq : undefined,
       }
     }
     cache = { key, user }
@@ -299,6 +302,7 @@ export function createStore(options = {}) {
         zhAt: text(entry.zhAt),
         zhSource: text(entry.zhSource),
         zhHash: text(entry.zhHash),
+        zhSeq: Number.isSafeInteger(entry.zhSeq) ? entry.zhSeq : undefined,
       }
     }
     if (text(working.settings.provider).length > 0) next.settings.provider = working.settings.provider
@@ -446,9 +450,42 @@ export function createStore(options = {}) {
     },
 
     /**
-     * Store one finished translation. Not revision-guarded on purpose: the queue
-     * re-reads the file here, so a concurrent page save cannot be lost.
-     * @param {{ id: string, zh: string, source?: string, hash?: string }} input
+     * Hand out the ordering ticket for one translation attempt.
+     *
+     * Every writer of `zh` takes a ticket **before** it starts producing text, so
+     * the file can tell "this translation was started later" from "this one was
+     * started earlier". Numbers of dead processes stay in the file, so the counter
+     * resumes above whatever it finds — a fresh process must not hand out lower
+     * tickets than the ones already stored, or the first write after a restart
+     * would look older than everything.
+     * @returns {number}
+     */
+    nextTicket() {
+      const user = readUser()
+      let highest = 0
+      for (const entry of Object.values(user.segments)) {
+        const value = Number(entry?.zhSeq)
+        if (Number.isSafeInteger(value) && value > highest) highest = value
+      }
+      ticketSeq = Math.max(ticketSeq, highest) + 1
+      return ticketSeq
+    },
+
+    /**
+     * Store one finished translation.
+     *
+     * Not revision-guarded on purpose: the queue re-reads the file here, so a
+     * concurrent page save cannot be lost.
+     *
+     * It *is* order-guarded, and that guard is the whole point of the ticket: a
+     * translation is produced over seconds, and in that window the human can
+     * rewrite the English and hand-write a Chinese of their own. Replaying the
+     * stale answer over that would silently replace what the human typed — the
+     * reference pane would show a machine translation of text that no longer
+     * exists, and the queue would still report `done`. So a write only lands when
+     * no **later-started** translation has already been stored.
+     * @param {{ id: string, zh: string, source?: string, hash?: string, seq?: number }} input
+     * @returns {boolean} whether this write is the one that landed.
      */
     setTranslation(input) {
       const id = input?.id
@@ -457,15 +494,32 @@ export function createStore(options = {}) {
       }
       const zh = typeof input.zh === 'string' ? input.zh : ''
       const givenHash = text(input.hash)
-      return mutate((user) => {
+      const incoming = Number(input.seq)
+      // Pre-check, not a check inside the mutation: this module is fully
+      // synchronous, so nothing can land between these two reads, and a refused
+      // write should not churn `updatedAt` or spend a backup slot on a no-op.
+      const current = readUser().segments[id]
+      const storedSeq = Number(current?.zhSeq)
+      if (
+        text(current?.zh).length > 0
+        && Number.isSafeInteger(incoming)
+        && Number.isSafeInteger(storedSeq)
+        && storedSeq > incoming
+      ) {
+        // A later attempt already landed; this one is an echo from before it.
+        return false
+      }
+      mutate((user) => {
         const entry = user.segments[id] ?? {}
         entry.zh = zh
         entry.zhAt = now().toISOString()
         entry.zhSource = text(input.source) || 'runtime'
         entry.zhHash = givenHash.length > 0 ? givenHash : sha256(entry.en ?? baseline.segments[id].en)
+        if (Number.isSafeInteger(incoming)) entry.zhSeq = incoming
         user.segments[id] = entry
         return user
       }, { bump: false })
+      return true
     },
 
     /** Total characters currently rendered. */

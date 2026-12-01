@@ -46,14 +46,52 @@ function fakeLlm(reply = (text) => `【llm】${text}`) {
   }
 }
 
+/**
+ * Fake `llm` whose every answer waits on a gate the test opens by hand.
+ *
+ * It exists for the one thing `fakeLlm` cannot express: a translation that is
+ * still in flight while the user saves again. `started` resolves the moment the
+ * Host actually asks for the text, so the test never races a `sleep`.
+ */
+function gatedLlm() {
+  const calls = []
+  let open = () => {}
+  let announce = () => {}
+  const gate = new Promise((resolve) => {
+    open = resolve
+  })
+  const started = new Promise((resolve) => {
+    announce = resolve
+  })
+  return {
+    calls,
+    release: () => open(),
+    started,
+    prepareCall: async (config) => {
+      calls.push({ config })
+      return {
+        config: { ...config },
+        async *stream(options) {
+          calls[calls.length - 1].options = options
+          const text = JSON.parse(options.messages[0].content[0].text).segment
+          announce()
+          await gate
+          yield { type: 'text-delta', index: 0, text: `【llm】${text}` }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        },
+      }
+    },
+  }
+}
+
 /** Boot the Host half against a throwaway profile directory. */
-function boot({ withLlm = false } = {}) {
+function boot({ withLlm = false, customLlm } = {}) {
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'composite-routes-'))
   process.env.DSH_PROFILE_DIR = profileDir
 
   const routes = new Map()
   const translator = fakeTranslator()
-  const llm = fakeLlm()
+  const llm = customLlm ?? fakeLlm()
   const ctx = {
     webServer: {
       register(route) {
@@ -296,6 +334,64 @@ test('save: a stale revision comes back as CONFLICT, not as a silent overwrite',
   const conflict = await invoke(routes, 'save', { body: { revision: 0, segments: { language: { en: 'b' } } } })
   assert.equal(conflict.body.ok, false)
   assert.equal(conflict.body.code, 'CONFLICT')
+})
+
+test('save: a slow translation of the OLD English never overwrites the newer Chinese', async () => {
+  // 报告的那条真实顺序：先让旧英文的翻译挂起，再保存新版英文和手改中文，
+  // 最后才让旧请求回来。以前它会把中文覆盖成旧版的机器译文，而队列照样显示 done。
+  const llm = gatedLlm()
+  const { routes } = boot({ withLlm: true, customLlm: llm })
+
+  const first = await invoke(routes, 'save', {
+    body: { revision: 0, segments: { language: { en: 'Answer in English.' } } },
+  })
+  assert.deepEqual(first.body.saved.translated, ['language'], 'the old English went to the queue')
+  await llm.started
+
+  // 用户趁它卡着，把英文整段换掉，并手写了一份中文。
+  const second = await invoke(routes, 'save', {
+    body: {
+      revision: first.body.revision,
+      segments: { language: { en: 'Always answer in Chinese.' } },
+      translations: { language: '始终用中文回答。' },
+    },
+  })
+  assert.deepEqual(second.body.saved.keptZh, ['language'])
+  assert.deepEqual(second.body.saved.translated, [], 'the hand-written Chinese needs no call of its own')
+
+  // 现在放行那次旧请求。
+  llm.release()
+  await waitForQueue(routes)
+
+  const after = await invoke(routes, 'read')
+  const language = after.body.segments.find((segment) => segment.id === 'language')
+  assert.equal(language.en, 'Always answer in Chinese.')
+  assert.equal(language.zh, '始终用中文回答。', 'the stale machine translation must not land')
+  assert.equal(language.zhSource, 'user')
+  assert.equal(language.stale, false, 'the kept Chinese belongs to the saved English')
+})
+
+test('save: a translation that start later still wins over an earlier one that lands later', async () => {
+  // 同一段连着改两次：第一次的译文比第二次慢，回来时不能盖掉第二次的结果。
+  const llm = gatedLlm()
+  const { routes } = boot({ withLlm: true, customLlm: llm })
+
+  const first = await invoke(routes, 'save', {
+    body: { revision: 0, segments: { language: { en: 'First wording.' } } },
+  })
+  await llm.started
+  const second = await invoke(routes, 'save', {
+    body: { revision: first.body.revision, segments: { language: { en: 'Second wording.' } } },
+  })
+  assert.deepEqual(second.body.saved.translated, ['language'])
+
+  llm.release()
+  await waitForQueue(routes)
+
+  const after = await invoke(routes, 'read')
+  const language = after.body.segments.find((segment) => segment.id === 'language')
+  assert.equal(language.en, 'Second wording.')
+  assert.equal(language.stale, false, 'whatever is shown must describe the saved English')
 })
 
 test('preview: returns exactly what the preset injects, English only', async () => {

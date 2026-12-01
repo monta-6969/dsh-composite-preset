@@ -6,7 +6,6 @@ import test from 'node:test'
 import { MAX_SEGMENT_CHARS, StoreError, createStore } from '../prompt-store.js'
 
 const ASSET = path.join(import.meta.dirname, '..', 'assets', 'prompt.default.json')
-
 /** A store over a throwaway data directory and the real shipped baseline. */
 function open() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'composite-store-'))
@@ -168,4 +167,29 @@ test('setTranslation(): unknown segments are rejected', () => {
     () => store.setTranslation({ id: 'nope', zh: 'x' }),
     (error) => error instanceof StoreError && error.code === 'UNKNOWN_SEGMENT',
   )
+})
+
+test('setTranslation(): a later-started translation is not rolled back by an older one', () => {
+  const { store } = open()
+  const older = store.nextTicket()
+  const newer = store.nextTicket()
+  assert.ok(newer > older, 'tickets are handed out in order')
+
+  assert.equal(store.setTranslation({ id: 'language', zh: '新的', seq: newer }), true)
+  assert.equal(store.setTranslation({ id: 'language', zh: '旧的', seq: older }), false)
+  assert.equal(store.state().segments.language.zh, '新的')
+
+  // 反方向要真的写得进去，否则「永远只认第一次」就成了新的静默失败。
+  assert.equal(store.setTranslation({ id: 'language', zh: '更新的', seq: newer + 1 }), true)
+  assert.equal(store.state().segments.language.zh, '更新的')
+})
+
+test('nextTicket(): survives a restart above whatever the file already recorded', () => {
+  const { store, dataDir } = open()
+  const written = store.nextTicket() + 100
+  store.setTranslation({ id: 'language', zh: 'x', seq: written })
+
+  // 同一份目录上重开一个 store，等于进程重启：票号不能从头再来。
+  const reopened = createStore({ assetPath: ASSET, dataDir })
+  assert.ok(reopened.nextTicket() > written, 'a restarted process must not reuse a ticket')
 })

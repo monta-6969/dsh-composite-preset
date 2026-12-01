@@ -157,7 +157,7 @@ async function readBody(request) {
  * @param {ReturnType<typeof createLlmTranslator>} llm
  */
 function createTranslationQueue(ctx, store, llm) {
-  /** @type {string[]} */
+  /** @type {{ id: string, seq: number }[]} */
   const queue = []
   /** @type {Map<string, { state: 'queued' | 'running' | 'done' | 'error', error: string, at: string }>} */
   const stats = new Map()
@@ -232,18 +232,19 @@ function createTranslationQueue(ctx, store, llm) {
   /**
    * Translate one segment's stored English and keep the result as its reference.
    * @param {string} id
+   * @param {number} seq the ticket this attempt was started under.
    */
-  async function translateSegment(id) {
+  async function translateSegment(id, seq) {
     const state = store.state()
     const segment = state.segments[id]
     if (segment === undefined) throw new Error(`未知的提示词段：${id}`)
     const english = segment.en
     if (english.trim().length === 0) {
-      store.setTranslation({ id, zh: '', hash: sha256(english) })
+      store.setTranslation({ id, zh: '', hash: sha256(english), seq })
       return
     }
     const result = await translateText(english, 'en->zh')
-    store.setTranslation({ id, zh: result.text, source: result.via, hash: sha256(english) })
+    store.setTranslation({ id, zh: result.text, source: result.via, hash: sha256(english), seq })
   }
 
   async function pump() {
@@ -251,11 +252,12 @@ function createTranslationQueue(ctx, store, llm) {
     running = true
     try {
       while (queue.length > 0) {
-        const id = queue.shift()
-        if (id === undefined) break
+        const entry = queue.shift()
+        if (entry === undefined) break
+        const { id, seq } = entry
         setState(id, 'running')
         try {
-          await translateSegment(id)
+          await translateSegment(id, seq)
           setState(id, 'done')
         } catch (error) {
           const message = messageOf(error)
@@ -275,7 +277,12 @@ function createTranslationQueue(ctx, store, llm) {
       for (const id of ids) {
         const known = store.baseline.segments[id]
         if (known === undefined) continue
-        if (!queue.includes(id)) queue.push(id)
+        const seq = store.nextTicket()
+        // 同一段已经在排队时，新的一次**顶掉**旧的那次并取到更大的票：
+        // 被顶掉的那次哪怕已经在路上，回来时也会因为票更小而写不进去。
+        const at = queue.findIndex((entry) => entry.id === id)
+        if (at >= 0) queue.splice(at, 1)
+        queue.push({ id, seq })
         setState(id, 'queued')
         queued.push(id)
       }
@@ -366,6 +373,9 @@ export function apply(ctx) {
       // The page can hand back its own Chinese (it edited the reference pane and
       // translated that into English): keep it verbatim instead of paying for a
       // second call that would only paraphrase the reader's own words.
+      //
+      // 手写译文也算一次「写入」：它取到的票必须比在路上的那些机器翻译都新，
+      // 否则「先存新版英文 + 手改中文，旧请求后回来」照样会被旧译文盖掉。
       const kept = []
       const handed = body?.translations
       if (handed !== null && typeof handed === 'object') {
@@ -377,7 +387,7 @@ export function apply(ctx) {
           if (segment === undefined) continue
           try {
             const hash = sha256(segment.en)
-            store.setTranslation({ id, zh, source: 'user', hash })
+            store.setTranslation({ id, zh, source: 'user', hash, seq: store.nextTicket() })
             kept.push(id)
           } catch (error) {
             ctx.logger?.warn?.(`composite-prompt: 保存手改译文 ${id} 失败: ${messageOf(error)}`)
