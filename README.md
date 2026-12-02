@@ -65,7 +65,7 @@
 | 技能 | `dsh-skill-filesystem` + `dsh-tool-skill` | 对应 Codex 读 `SKILL.md` |
 | 目标 / 计划模式 | `dsh-tool-goal`、`dsh-command-goal`、`dsh-plan-mode`（隔离） | DSH 自有能力，Codex 没有；保留而不阉割 |
 | 压缩 | `compaction-basic`、`command-compact`、`tool-result-pruner`（8192/4096/1024） | 长会话续命 |
-| 子代理 | `tool-subagent-control`（**interrupt: true**）、`subagent`（带同一份 7 个 `allowedAgentPresets`）、`subagent_fork` | **多了 `interrupt_agent`**（Codex 1:1）；默认再派一个分身，到细分领域最后一级才换专业预设；深度由设置页的子代理限额统一给 |
+| 子代理 | `tool-subagent-control`（**interrupt: true**）、`subagent`（带同一份 7 个 `allowedAgentPresets`）、`subagent_fork` | **多了 `interrupt_agent`**（Codex 1:1）；默认**扁平按需拼装**：单个专业动作（CAD / 装配 / EPLAN / FreeCAD / 插件维护）直接带对应 `agent_preset` + 最小切片，只有多步文件写入或跨专业整合才派分身；深度由设置页的子代理限额统一给 |
 | 工具调用循环 | `dsh-tool-executor-ptc`（1024/分、10 并发） | PTC |
 
 **刻意不挂**：`workflow`、`schedule_*`、团队任务、插件管理、**`present`**、`pwsh7_*`、MCP 资源、`cordis_inspect_*`、`decompress`、`search_context`、`working_directory`。这些在预设作用域里被 deny（见第 5 节），所以模型看不到也用不了。`present` 只在第一层挂载，第二层连它的使用指导一起遮掉（`WORKER_ONLY_SHADOWED`）。
@@ -79,16 +79,16 @@
 - 官方 `minimal` 本来就没有 `tool-todo`；`native-next`、`normal-moxe`、`sw建模`、`sw装配`、`eplan`、`freecad草稿` 这些本地 bundle 的 patch 里也都没有，无需处理。
 - 代价：那三块把三个官方预设的插件清单冻结在 profile patch 里，DSH 升级后改了它们不会自动生效。
 
-### 派遣策略：复用对话，把项目交给分身
+### 派遣策略：扁平按需拼装、复用对话
 
 两层都写这套规矩：第一层在 `LEAD_BRIEF`，第二层在固定的 `composite:coordination` 段（`## Splitting and coordinating`，order 15，紧跟 11 段正文之后、不进设置页）。
 
-- **先查重再派**：派工前 `list_agents`，已经有会话在管这条工作流的就 `send_message` 接着派，不另起一个孪生兄弟。这也是写入者去重的检查——简报里要写清这个孩子负责哪些路径。
+- **先查重再派**：派工前 `list_agents`，已经有会话在管这条工作流的就 `send_message` 接着派，不另起一个孪生兄弟。简报里写清写入路径，避免写入冲突。
 - **复用已有对话**：起过的子代理保留自己的对话，活干完了还能用 `send_message` 接着派下一段——不按步骤各起一个。
 - **不派用完就丢的子代理**：新子进程什么都不记得，等于每一步都重付一次上下文，还越走越偏。
 - **唯一例外是审查**：要拿干净的眼睛核一遍成品，允许起 **1 个**全新上下文的子代理（不是每个问题一个）。
-- **不到细分领域最后一级，就把项目整体交给 `composite-worker`（分身）** 去继续拆解与协调；只有真正落到某个专业动作时，才传 `agent_preset` 换成专业预设。
-- 给分身写的是目标、边界、涉及的文件与验收标准，不是不许改动的分步计划；给专业代理写的是具体交付物。
+- **扁平按需拼装，不强迫多层嵌套**：明确的专业动作（CAD / 装配 / EPLAN / FreeCAD / 插件维护）直接传对应 `agent_preset` 并附最小切片与最多 1 张红线清单；仅当需要多步文件修改或跨专业整合时才交给 `composite-worker`。
+- 执行层能一轮直接干完并验好的活直接干完，不再为了形式主义再往下拆管理层。
 
 ### 子会话死掉的归因纪律
 
@@ -348,7 +348,7 @@ dsh-复合子个体/
     icon.svg
     assets/prompt.default.json   # 执行层 11 段基线正文（英文权威 + 中文种子）
     locale/zh.json, en.json      # 插件列表里的名称/描述
-    test/*.test.mjs     # 79 个测试
+    test/*.test.mjs     # 85 个测试
     dev/                # 生成器（不随包发布）
       prompt-slim.draft.json  # 11 段英文草案 —— 当前基线的唯一来源
       prompt-slim.zh.json     # 11 段中文种子

@@ -146,38 +146,28 @@ test('lead: renders the dispatch brief instead of the editable 11 segments', () 
   assert.equal(sections.get('composite:prompt'), undefined, 'the lead role must not carry the worker prompt')
 })
 
-test('lead: follows a workspace delegation chain, never routes around it, and waits on artifacts', () => {
+test('lead: assembles flat specialty children directly, never routes around missing presets, and waits on artifacts', () => {
   const { sections } = boot({ role: 'lead' })
   const text = sections.get('composite:lead').text
-  assert.match(text, /AGENTS\.md defines roles and a delegation chain/, 'the lead takes the shape of the split from the workspace')
-  assert.match(text, /never open a child "on behalf of"/, 'no paper parent when a layer cannot see a preset')
-  assert.match(text, /absolute path plus section/, 'briefs carry the documents a child must read')
+  assert.match(text, /Assemble the cleanest flat child/, 'the lead prefers flat, single-specialty children')
+  assert.match(text, /never open a child "on behalf of"/i, 'no paper parent when a layer cannot see a preset')
+  assert.match(text, /checklist path/, 'briefs carry relevant checklist paths and acceptance criteria')
   assert.match(text, /Never wait twice in a row on the same child/, 'a timed-out wait looks at the artifact instead of waiting again')
 })
 
-test('worker: learns to split and coordinate too, as a fixed section after the body', () => {
+test('worker: stays flat and pragmatic, works directly or picks a specialty preset when needed', () => {
   const { sections } = boot()
   const definition = sections.get('composite:coordination')
   assert.ok(definition !== undefined, 'composite:coordination section was not registered')
   assert.equal(definition.order, 15)
   assert.equal(definition.interpolate, false)
   assert.match(definition.text, /## Splitting and coordinating/)
+  assert.match(definition.text, /Stay flat and pragmatic/, 'the worker avoids unnecessary management layers')
+  assert.match(definition.text, /do it directly/, 'single-pass work is done directly without bureaucratic refusal')
   assert.match(definition.text, /send_message/, 'the clone reuses a conversation instead of starting a new child')
-  assert.match(definition.text, /another clone/)
-  assert.match(definition.text, /agent_preset/, 'the clone picks a specialty at the leaf')
-})
-
-test('worker: the brief decides owner versus executor, and an owner delegates instead of building', () => {
-  const { sections } = boot()
-  const text = sections.get('composite:coordination').text
-  assert.match(text, /names you the \*\*owner\*\*/, 'the owner role comes from the brief')
-  assert.match(text, /your deliverable is the verified result of what you dispatch/, 'an owner does not build the pieces itself')
-  assert.match(text, /names you the \*\*executor\*\*/, 'the executor role comes from the brief')
-  assert.match(text, /No role in the brief: ask the sender/, 'no guessing between the two')
-  assert.match(text, /never skip one to reach the leaf sooner/, 'the workspace chain is not collapsed')
-  assert.match(text, /never open a child "on behalf of"/, 'no paper parent from the clone either')
-  assert.match(text, /absolute path plus section/, 'briefs carry the documents a child must read')
-  assert.doesNotMatch(text, /Work with your own hands when the task fits in one pass/, 'the old one-pass shortcut is gone')
+  assert.match(definition.text, /agent_preset/, 'the clone picks a specialty preset when needed')
+  assert.match(definition.text, /never open a child "on behalf of"/i, 'no paper parent from the clone either')
+  assert.doesNotMatch(definition.text, /No role in the brief: ask the sender/, 'no bureaucratic stop-and-ask when role line is omitted')
 })
 
 test('the dispatch layer keeps its own brief and does not get the clone section', () => {
