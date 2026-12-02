@@ -1,6 +1,6 @@
 {
   "name": "dsh-composite-preset",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "description": "复合子个体: the Codex operating model as a DeepSeek Harness agent preset (PTC tool surface) with an editable system prompt and live Chinese reference translation.",
   "type": "module",
   "license": "MIT",
